@@ -30,8 +30,13 @@ jobs:
 
       - name: Render orbit assets
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PROFILE_READ_TOKEN }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Add the PROFILE_READ_TOKEN repository secret before refreshing."
+            echo "Use a classic PAT with repo and read:user so private repositories are included."
+            exit 1
+          fi
           python scripts/render_orbit.py --login Skullfiredevil
           python -m unittest discover -s tests -v
 

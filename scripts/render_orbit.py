@@ -2,7 +2,8 @@
 """Render an original pixel UFO from a GitHub contribution calendar.
 
 No services at display time: GitHub serves the committed GIF directly.
-Collection requires gh + authentication; rendering a saved snapshot is offline.
+Collection requires gh + authentication that can read private repositories;
+rendering a saved snapshot is offline. Only aggregate counts are stored.
 """
 
 from __future__ import annotations
@@ -29,9 +30,11 @@ WHITE = "#edf4f0"
 MUTED = "#8a9b99"
 GRID = ["#1a2930", "#285347", "#3c8064", "#76bd91", MINT]
 QUERY = """query($login:String!, $from:DateTime!, $to:DateTime!) {
+  viewer { login }
   user(login:$login) {
     login
     contributionsCollection(from:$from, to:$to) {
+      restrictedContributionsCount
       contributionCalendar {
         weeks { contributionDays { date contributionCount } }
       }
@@ -40,51 +43,113 @@ QUERY = """query($login:String!, $from:DateTime!, $to:DateTime!) {
 }"""
 
 
+def gh_json(args: list[str]) -> dict | list:
+    try:
+        result = subprocess.run(
+            ["gh", *args], check=True, capture_output=True, text=True, timeout=90,
+        )
+    except FileNotFoundError as exc:
+        raise ValueError("GitHub CLI (gh) is required to collect private repository data") from exc
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        raise ValueError(f"GitHub CLI request failed: {detail}") from exc
+    return json.loads(result.stdout)
+
+
+def require_private_access(login: str) -> dict:
+    """The collector must run as the profile owner with private-repo access."""
+    viewer = gh_json(["api", "user"])
+    if not isinstance(viewer, dict) or viewer.get("login", "").lower() != login.lower():
+        raise ValueError("Authenticate as the profile owner to include private repositories")
+    return viewer
+
+
 def collect(login: str, as_of: date) -> dict:
     """Read a rolling year, ending at the last complete UTC day."""
-    result = subprocess.run(
-        ["gh", "api", "graphql", "-f", f"query={QUERY}",
-         "-f", f"login={login}",
-         "-f", f"from={as_of - timedelta(days=364)}T00:00:00Z",
-         "-f", f"to={as_of}T23:59:59Z"],
-        check=True, capture_output=True, text=True, timeout=90,
-    )
-    data = json.loads(result.stdout)
+    viewer = require_private_access(login)
+    data = gh_json([
+        "api", "graphql", "-f", f"query={QUERY}",
+        "-f", f"login={login}",
+        "-f", f"from={as_of - timedelta(days=364)}T00:00:00Z",
+        "-f", f"to={as_of}T23:59:59Z",
+    ])
+    if not isinstance(data, dict):
+        raise ValueError("GitHub did not return a contribution calendar")
     if data.get("errors"):
         raise ValueError(f"GitHub returned errors: {data['errors']}")
-    user = data.get("data", {}).get("user")
+    payload = data.get("data") or {}
+    user = payload.get("user")
+    viewer_login = (payload.get("viewer") or {}).get("login", "")
+    if viewer_login.lower() != login.lower():
+        raise ValueError("Authenticate as the profile owner to include private repositories")
     if not user or user["login"].lower() != login.lower():
         raise ValueError("GitHub did not return the requested account")
-    days = [day for week in user["contributionsCollection"]["contributionCalendar"]["weeks"]
+    collection = user["contributionsCollection"]
+    restricted = collection.get("restrictedContributionsCount", 0)
+    if type(restricted) is not int or restricted < 0:
+        raise ValueError("GitHub did not return a usable private-contribution count")
+    if restricted:
+        raise ValueError(
+            "GitHub hid private contributions from this token; "
+            "use a classic PAT with repo and read:user"
+        )
+    days = [day for week in collection["contributionCalendar"]["weeks"]
             for day in week["contributionDays"]]
     snapshot = {"login": user["login"], "as_of": as_of.isoformat(), "days": days}
-    snapshot["language_counts"] = collect_languages(login)
+    snapshot["language_counts"] = collect_languages(login, viewer)
     validate(snapshot)
     return snapshot
 
 
 def summarize_languages(pages: list) -> list[dict]:
-    """One primary-language vote per public, owned, non-fork repository."""
+    """One primary-language vote per owned non-fork repository, public or private."""
     counts = Counter()
     for page in pages:
         if not isinstance(page, list):
             raise ValueError("GitHub did not return a repository list")
         for repo in page:
             name = repo.get("language")
-            if not repo.get("fork") and not repo.get("private") and name:
+            if not repo.get("fork") and name:
                 counts[name] += 1
     return [{"name": name, "count": count}
             for name, count in sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))]
 
 
-def collect_languages(login: str) -> list[dict]:
-    # The public user endpoint excludes private repositories, even with a personal token.
+def expected_private_repos(viewer: dict) -> int | None:
+    for key in ("owned_private_repos", "total_private_repos"):
+        value = viewer.get(key)
+        if type(value) is int:
+            return value
+    data = gh_json(["api", "graphql", "-f", """query=query {
+      viewer { repositories(privacy: PRIVATE, ownerAffiliations: OWNER) { totalCount } }
+    }"""])
+    if not isinstance(data, dict) or data.get("errors"):
+        return None
+    try:
+        return data["data"]["viewer"]["repositories"]["totalCount"]
+    except (KeyError, TypeError):
+        return None
+
+
+def collect_languages(login: str, viewer: dict | None = None) -> list[dict]:
+    # /users/{login}/repos never returns private repositories. /user/repos does,
+    # when the token belongs to the profile owner and can read those repos.
     # --slurp preserves page boundaries; do not combine it with gh's --jq option.
-    result = subprocess.run(
-        ["gh", "api", "--paginate", "--slurp", f"users/{login}/repos?per_page=100&type=owner"],
-        check=True, capture_output=True, text=True, timeout=90,
-    )
-    return summarize_languages(json.loads(result.stdout))
+    viewer = viewer or require_private_access(login)
+    pages = gh_json(["api", "--paginate", "--slurp", "user/repos?per_page=100&affiliation=owner"])
+    if not isinstance(pages, list):
+        raise ValueError("GitHub did not return a repository list")
+    owned = [repo for page in pages if isinstance(page, list) for repo in page]
+    visible_private = sum(1 for repo in owned if repo.get("private"))
+    expected_private = expected_private_repos(viewer)
+    if type(expected_private) is not int:
+        raise ValueError("GitHub did not confirm how many private repositories this token can count")
+    if visible_private < expected_private:
+        raise ValueError(
+            "This token cannot list every private repository; "
+            "grant repo access for all owned private repos"
+        )
+    return summarize_languages(pages)
 
 
 def validate(snapshot: dict) -> None:
@@ -278,7 +343,7 @@ def draw_languages(im: Image.Image, snapshot: dict) -> None:
         width = max(1, round(215*item["count"]/total))
         d.rectangle((505,y+22,504+width,y+25), fill=MINT)
     d.line((505,371,720,371), fill="#263a35")
-    label(d, (505,382), f"{total} PUBLIC REPOS / NO FORKS", size=9, spacing=.6)
+    label(d, (505,382), f"{total} REPOS / NO FORKS", size=9, spacing=.6)
 
 
 def atomic_write(path: Path, data: bytes) -> None:

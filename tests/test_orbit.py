@@ -31,14 +31,26 @@ class ActivityTests(unittest.TestCase):
                   {"language": "Ruby", "fork": False},
                   {"language": "Python", "private": True, "fork": False}]]
         self.assertEqual(orbit.summarize_languages(pages),
-                         [{"name": "HTML", "count": 2}, {"name": "Ruby", "count": 1}])
+                         [{"name": "HTML", "count": 2},
+                          {"name": "Python", "count": 1},
+                          {"name": "Ruby", "count": 1}])
 
     def test_language_collection_paginates(self):
-        with patch.object(orbit.subprocess, "run") as run:
-            run.return_value.stdout = '[[{"language":"Ruby","fork":false}],[{"language":"Ruby","fork":false}]]'
-            self.assertEqual(orbit.collect_languages("Skullfiredevil"), [{"name": "Ruby", "count": 2}])
-            self.assertIn("--paginate", run.call_args.args[0])
-            self.assertIn("--slurp", run.call_args.args[0])
+        with patch.object(orbit, "gh_json") as gh_json:
+            gh_json.return_value = [[{"language": "Ruby", "fork": False, "private": True}],
+                                    [{"language": "Ruby", "fork": False, "private": False}]]
+            viewer = {"login": "Skullfiredevil", "total_private_repos": 1}
+            self.assertEqual(orbit.collect_languages("Skullfiredevil", viewer),
+                             [{"name": "Ruby", "count": 2}])
+            self.assertEqual(gh_json.call_args.args[0][:3], ["api", "--paginate", "--slurp"])
+            self.assertIn("user/repos?per_page=100&affiliation=owner", gh_json.call_args.args[0][3])
+
+    def test_language_collection_requires_private_repo_visibility(self):
+        with patch.object(orbit, "gh_json") as gh_json:
+            gh_json.return_value = [[{"language": "Python", "fork": False, "private": False}]]
+            viewer = {"login": "Skullfiredevil", "total_private_repos": 2}
+            with self.assertRaises(ValueError):
+                orbit.collect_languages("Skullfiredevil", viewer)
 
     def test_language_overflow_keeps_the_denominator(self):
         languages = [{"name": f"Language{i}", "count": i} for i in range(1, 9)]

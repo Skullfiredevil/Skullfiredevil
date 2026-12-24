@@ -38,7 +38,7 @@ The UFO is drawn from my GitHub contribution history and refreshed daily. Recent
 
 The flight log shows the last complete UTC day. The pixels below the ship are twelve weeks of contribution activity, oldest to newest, top to bottom within each column. Quiet days belong in the picture too.
 
-The languages panel counts the primary language of each public repository I own, excluding forks and repositories without a detected language. Each repo gets one vote. Counts and percentages refresh with the UFO; archived repos are included.
+The languages panel counts the primary language of each repository I own, including private repositories, excluding forks and repositories without a detected language. Each repo gets one vote. Counts and percentages refresh with the UFO; archived repos are included. Only aggregate language totals are stored.
 
 Original UFO artwork and renderer live [right here](scripts/render_orbit.py).
 
