@@ -1465,11 +1465,47 @@
   ],
   "language_counts": [
     {
-      "name": "Python",
-      "count": 2
+      "name": "HTML",
+      "count": 19
     },
     {
       "name": "JavaScript",
+      "count": 15
+    },
+    {
+      "name": "Python",
+      "count": 11
+    },
+    {
+      "name": "Ruby",
+      "count": 11
+    },
+    {
+      "name": "TypeScript",
+      "count": 11
+    },
+    {
+      "name": "CSS",
+      "count": 3
+    },
+    {
+      "name": "Astro",
+      "count": 2
+    },
+    {
+      "name": "Shell",
+      "count": 2
+    },
+    {
+      "name": "C#",
+      "count": 1
+    },
+    {
+      "name": "PHP",
+      "count": 1
+    },
+    {
+      "name": "Swift",
       "count": 1
     }
   ]
