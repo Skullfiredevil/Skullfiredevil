@@ -1,18 +1,19 @@
 # Skully's orbit
 
-This folder is ready to become the contents of the public
+This is the public
 [`Skullfiredevil/Skullfiredevil`](https://github.com/Skullfiredevil/Skullfiredevil)
-profile repository. The README and assets work as soon as they are uploaded.
-No hosted stats service, API key, or personal access token is needed to display them.
+profile repository. The README and assets display without a hosted stats service,
+API key, or personal access token.
 
-## Put it on the profile
+## Daily refresh
 
-1. Copy `README.md`, `assets/`, `scripts/`, `tests/`, `requirements.txt`, and
-   `.github/workflows/orbit.yml` into the existing profile repository. Include
-   `docs/` to keep the README's setup link working.
-2. Commit to `main` (the current profile repository's default branch).
+1. Keep `README.md`, `assets/`, `scripts/`, `tests/`, `requirements.txt`, `docs/`,
+   and `.github/workflows/orbit.yml` on `main`.
+2. In **Settings → Actions → General**, allow Actions and set **Workflow
+   permissions** to **Read and write**.
 3. Open **Actions → Refresh UFO → Run workflow**. Subsequent runs happen daily
-   at **01:23 UTC**, subject to GitHub's scheduling delays.
+   at **01:23 UTC**, subject to GitHub's scheduling delays. Pushes to `main`
+   also refresh the artwork.
 
 The workflow requests `contents: write` to commit generated assets. If repository
 or organization policy prevents that permission or protects `main`, the render
